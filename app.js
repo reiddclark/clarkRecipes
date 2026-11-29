@@ -109,6 +109,7 @@ function renderRecipe(r){
  for(const i of r.ingredients){if(i.heading){panel.append(el('h3','ingredient-heading',i.display_text));continue;}const label=el('label','ingredient-row'), check=el('input');check.type='checkbox';check.addEventListener('change',update);checks.push(check);label.append(check,el('span','',i.display_text));panel.append(label);}
  if(!checks.length)panel.append(el('p','byline','No ingredients recorded.'));update();
  const directions=el('section');directions.append(el('h2','','Directions'),window.CookbookDirections.render(r.instructions));body.append(panel,directions);view.append(body);
+ const comments=window.CookbookComments?.render(r.id);if(comments)view.append(comments);
 }
 function route(){
  const hash=location.hash;if(hash==='#admin' && $('admin-view')){home.hidden=true;view.hidden=true;error.hidden=true;return;}let id='';if(hash.startsWith('#recipe/')){try{id=decodeURIComponent(hash.slice(8));}catch{id='invalid';}}
