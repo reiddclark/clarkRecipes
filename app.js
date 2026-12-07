@@ -25,19 +25,35 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const button=(label,cls,fn)=>{const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b;};
 const home=$('home'), view=$('recipe-view'), error=$('error-view');
-let data=window.COOKBOOK_DATA, recipes, index;
-try {
-  if (!data) {
-    $('count').textContent='Loading recipes…';
-    const response=await fetch('data/recipes.json', {credentials:'omit'});
-    if (!response.ok) throw new Error('Recipe data is unavailable');
-    data=await response.json();
-  }
-  if (data?.schema_version !== 1 || !Array.isArray(data.recipes) || !Array.isArray(data.categories)) {
+const embeddedData = window.COOKBOOK_DATA;
+let data, recipes, index, byId, hostedSource;
+
+async function fetchCatalog() {
+  const response = await fetch('data/recipes.json', {credentials: 'omit', cache: 'no-cache'});
+  if (!response.ok) throw new Error('Recipe data is unavailable');
+  return response.text();
+}
+
+function useCatalog(catalog) {
+  if (catalog?.schema_version !== 1 || !Array.isArray(catalog.recipes) || !Array.isArray(catalog.categories)) {
     throw new Error('Invalid recipe data');
   }
-  recipes=data.recipes;
-  index=buildIndex(recipes);
+  const nextIndex = buildIndex(catalog.recipes);
+  const nextById = new Map(catalog.recipes.map(recipe => [recipe.id, recipe]));
+  data = catalog;
+  recipes = catalog.recipes;
+  index = nextIndex;
+  byId = nextById;
+}
+
+try {
+  if (embeddedData) {
+    useCatalog(embeddedData);
+  } else {
+    $('count').textContent = 'Loading recipes…';
+    hostedSource = await fetchCatalog();
+    useCatalog(JSON.parse(hostedSource));
+  }
 } catch {
   home.hidden=true;
   error.className='error-page';
@@ -45,7 +61,6 @@ try {
   error.hidden=false;
   return;
 }
-let byId=new Map(recipes.map(r=>[r.id,r]));
 const state={query:'',searchSort:'relevance',browseSort:'az',searchLimit:40,browseLimit:40,category:'',mode:'search'};
 let oldScroll=0, activeId='', toastTimer, lastHomeHash='#';
 const q=$('search'), catButtons=new Map();
@@ -147,6 +162,38 @@ $('compact-top').addEventListener('click', () => {
   window.scrollTo({top: 0});
 });
 
-window.addEventListener('cookbook-preview-update',()=>{recipes=data.recipes;index=buildIndex(recipes);byId=new Map(recipes.map(r=>[r.id,r]));renderCategories();if(location.hash!=='#admin')route();});
+let refreshingCatalog = false;
+async function refreshHostedCatalog() {
+  if (refreshingCatalog || document.hidden) return;
+  refreshingCatalog = true;
+  try {
+    const source = await fetchCatalog();
+    if (source === hostedSource) return;
+    useCatalog(JSON.parse(source));
+    hostedSource = source;
+    renderCategories();
+    // Keep any open recipe and its ingredient checkboxes intact.
+    if (!home.hidden) {
+      if (state.category && !catButtons.has(state.category)) route();
+      else renderHome();
+    }
+  } catch {
+    // Keep the current recipe list available if the refresh fails.
+  } finally {
+    refreshingCatalog = false;
+  }
+}
+
+if (embeddedData) {
+  window.addEventListener('cookbook-preview-update', () => {
+    useCatalog(embeddedData);
+    renderCategories();
+    if (location.hash !== '#admin') route();
+  });
+} else {
+  window.addEventListener('focus', refreshHostedCatalog);
+  document.addEventListener('visibilitychange', refreshHostedCatalog);
+  window.addEventListener('pageshow', event => { if (event.persisted) refreshHostedCatalog(); });
+}
 window.addEventListener('hashchange',route);route();
 })();
